@@ -4,6 +4,7 @@ import json
 import math
 import os
 import shutil
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -124,7 +125,18 @@ def main():
             raise RuntimeError("COLMAP executable unavailable. Set COLMAP_PATH or add COLMAP to PATH.")
         set_stage("prepare")
         target = args.manifest.parent / "input"
-        prepare_images(config, target)
+        previous = config.get("resume_from")
+        if previous:
+            previous = args.manifest.parent.parent / previous
+            shutil.copytree(previous / "input", target)
+            work = args.manifest.parent / "scene" / "_recon_work"
+            work.mkdir(parents=True)
+            source_db = previous / "scene" / "_recon_work" / "database.db"
+            with sqlite3.connect(source_db.as_uri() + "?mode=ro", uri=True) as source, sqlite3.connect(work / "database.db") as destination:
+                source.backup(destination)
+            print("[gsp] Reusing prepared images and completed feature records", flush=True)
+        else:
+            prepare_images(config, target)
         options = ()
         matcher = "exhaustive"
         match_options = ()
@@ -141,7 +153,8 @@ def main():
             options = ("--ImageReader.single_camera", "1", "--ImageReader.camera_model", "PINHOLE",
                        "--ImageReader.camera_params", f"{focal},{focal},{center},{center}")
         scene = reconstruct(tools, target, args.manifest.parent / "scene",
-                            matcher=matcher, progress=report, feature_options=options, match_options=match_options)
+                            matcher=matcher, progress=report, feature_options=options,
+                            match_options=match_options, resume_features=bool(previous))
         if scene is None:
             raise RuntimeError("COLMAP reconstruction failed")
 

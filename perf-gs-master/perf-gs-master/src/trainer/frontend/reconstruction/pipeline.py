@@ -106,7 +106,8 @@ def reconstruct(tools: ReconTools, dataset_dir: str | Path, out_dir: str | Path,
                 matcher: str = "exhaustive",
                 progress: ProgressCallable = lambda _m: None, *,
                 feature_options: tuple[str, ...] = (),
-                match_options: tuple[str, ...] = ()) -> Path | None:
+                match_options: tuple[str, ...] = (),
+                resume_features: bool = False) -> Path | None:
     """images -> ``<out_dir>/sparse/0`` + ``<out_dir>/images``; None on failure.
     Idempotent: an ``out_dir`` that already holds a sparse model is returned as is."""
     out, dataset = Path(out_dir), Path(dataset_dir)
@@ -119,9 +120,9 @@ def reconstruct(tools: ReconTools, dataset_dir: str | Path, out_dir: str | Path,
         return None
 
     images = dataset / "images" if (dataset / "images").is_dir() else dataset
-    work = _fresh(out / "_recon_work")
+    work = out / "_recon_work" if resume_features else _fresh(out / "_recon_work")
     database, sparse = work / "database.db", work / "sparse"
-    sparse.mkdir()
+    sparse.mkdir(exist_ok=resume_features)
     progress("[stage] start")
     progress(f"[recon] images={images} out={out} matcher={matcher}; {tools.summary()}")
 

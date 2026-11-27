@@ -17,6 +17,9 @@ const stages = [['prepare', 'Подготовка'], ['features', 'Призна�
 const states = { running: 'В работе', done: 'Готово', failed: 'Ошибка обработки', interrupted: 'Прервано' };
 const format = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
 const drafts = new Map();
+const taskTimes = new Map();
+const progressRanges = { prepare: [0, 8], features: [8, 28], matching: [28, 55],
+  mapping: [55, 78], undistort: [78, 85], training: [85, 97] };
 let mode = 'ground';
 let viewed = null;
 let currentStatus = null;
@@ -83,6 +86,68 @@ function displayInput(result) {
   }));
 }
 
+function displayProgress(run) {
+  $('work-progress').hidden = !run;
+  if (!run) return;
+  const log = run.log ?? '';
+  const stage = run.stage;
+  const config = run.config;
+  const total = config.groups.reduce((sum, group) => sum + group.count, 0);
+  const last = expression => [...log.matchAll(expression)].at(-1);
+  let detail = stages.find(([key]) => key === stage)?.[1] ?? 'Ожидание запуска';
+  let fraction = 0;
+  if (stage === 'prepare') {
+    const frame = last(/\[gsp\] ([^:\r\n]+): (\d+)\/(\d+) frames/g);
+    const groupIndex = config.groups.findIndex(group => group.name === frame?.[1]);
+    const panoramas = last(/\[gsp\] (\d+): 6 views/g);
+    const prepared = groupIndex >= 0
+      ? config.groups.slice(0, groupIndex).reduce((sum, group) => sum + group.count, Number(frame[2]))
+      : Number(panoramas?.[1] ?? 0);
+    fraction = total ? prepared / total : 0;
+    if (prepared) detail = 'Подготовлено кадров ' + prepared + ' / ' + total;
+  } else if (['features', 'matching', 'undistort'].includes(stage)) {
+    const frame = last(/(?:Processed file|Processing image|Undistorting image)\s*\[(\d+)\/(\d+)\]/g);
+    if (frame && Number(frame[2])) {
+      fraction = Number(frame[1]) / Number(frame[2]);
+      detail += ' · ' + frame[1] + ' / ' + frame[2] + ' кадров';
+    }
+  } else if (stage === 'mapping') {
+    const frame = last(/num_reg_frames=(\d+)/g);
+    if (frame && total) {
+      fraction = Number(frame[1]) / (total * (config.mode === 'panorama' ? 6 : 1));
+      detail = 'Зарегистрировано камер в текущей реконструкции · ' + frame[1];
+    }
+  } else if (stage === 'training') {
+    const step = last(/iter (\d+): train step done/g);
+    const maximum = config.iterations ?? (config.preset === 'quality' ? 3500 : config.preset === 'quality+' ? null : 3000);
+    if (step) {
+      fraction = maximum ? Number(step[1]) / maximum : 0;
+      detail = 'Итерации обучения · ' + step[1] + (maximum ? ' / ' + maximum : '');
+    }
+    if (/\[train\] loop done|computing final per-camera metrics/.test(log)) {
+      fraction = 1;
+      detail = 'Оценка качества и экспорт PLY';
+    }
+  }
+  const [start, end] = config.mode === 'colmap' && stage === 'training'
+    ? [0, 97] : progressRanges[stage] ?? [0, 0];
+  const time = taskTimes.get(run.id) ?? {};
+  const percent = run.status === 'done' ? 100
+    : Math.max(time.percent ?? 0, Math.round(start + (end - start) * Math.min(1, fraction)));
+  const started = run.startedAt ?? time.started;
+  const finished = run.finishedAt ?? time.finished ?? (run.status !== 'running' && time.running ? Date.now() : null);
+  taskTimes.set(run.id, { started, finished, percent, running: run.status === 'running' });
+  const stop = run.status === 'running' ? Date.now() : finished;
+  const seconds = Number.isFinite(started) && Number.isFinite(stop) ? Math.max(0, Math.floor((stop - started) / 1000)) : null;
+  const duration = seconds === null ? '—' : [
+    Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60,
+  ].map(value => String(value).padStart(2, '0')).join(':');
+  $('work-time').textContent = 'Время работы ' + duration;
+  $('work-meter').value = percent;
+  $('work-progress-label').textContent = percent === 100 ? 'Ход задачи · 100%' : 'Ход задачи · ≈ ' + percent + '%';
+  $('work-detail').textContent = run.status === 'done' ? 'Модель PLY готова' : detail;
+}
+
 function resultView(run) {
   currentStatus = run?.status ?? null;
   $('run-status').textContent = states[currentStatus] || 'Новая задача';
@@ -96,6 +161,7 @@ function resultView(run) {
     if (follow) log.scrollTop = log.scrollHeight;
   }
   const stage = currentStatus === 'done' ? 'done' : run?.stage;
+  displayProgress(run);
   $('stages').replaceChildren(...stages.filter(([key]) => mode !== 'colmap' || ['training', 'done'].includes(key)).map(([key, name]) => {
     const item = document.createElement('li');
     item.textContent = name;
@@ -160,6 +226,7 @@ $('source-form').addEventListener('input', clearRun);
 
 async function history(restoreActive = false) {
   const entries = await api('/api/runs');
+  for (const entry of entries) taskTimes.set(entry.id, { ...taskTimes.get(entry.id), started: entry.date });
   const date = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'medium' });
   $('history').replaceChildren(...entries.map(entry => {
     const button = document.createElement('button');
@@ -224,6 +291,7 @@ async function submit(start) {
     if (start) {
       generation++;
       viewed = result.id;
+      taskTimes.set(viewed, { started: Date.now() });
       await refresh();
       history().catch(error => message(error.message, true));
     } else {

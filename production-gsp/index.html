@@ -97,6 +97,14 @@
       <section class="panel" aria-labelledby="work-title">
         <h2 id="work-title">Ход обработки</h2>
         <ol id="stages" aria-label="Стадии обработки"></ol>
+        <div id="work-progress" hidden>
+          <div class="work-progress-label">
+            <label id="work-progress-label" for="work-meter">Ход задачи</label>
+            <span id="work-time"></span>
+          </div>
+          <progress id="work-meter" max="100" value="0"></progress>
+          <p id="work-detail" class="hint"></p>
+        </div>
         <pre id="log" tabindex="0" aria-label="Журнал обработки">Журнал появится после запуска.</pre>
       </section>
     </main>

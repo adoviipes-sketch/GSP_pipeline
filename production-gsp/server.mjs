@@ -187,7 +187,11 @@ async function status(id) {
   const scene = path.join(folder, 'scene');
   const reconstructed = existsSync(path.join(scene, 'sparse', '0', 'cameras.bin')) ||
     existsSync(path.join(scene, 'sparse', '0', 'cameras.txt'));
-  return { id, config: summary(config), status: result ? (result.completed ? 'done' : 'failed') : id === active ? 'running' : 'interrupted',
+  const startedAt = (await stat(path.join(folder, 'manifest.json'))).mtimeMs;
+  const finishedAt = result
+    ? (await stat(path.join(folder, 'result.json'))).mtimeMs
+    : id === active ? null : (await stat(path.join(folder, 'worker.log')).catch(() => null))?.mtimeMs ?? null;
+  return { id, startedAt, finishedAt, config: summary(config), status: result ? (result.completed ? 'done' : 'failed') : id === active ? 'running' : 'interrupted',
     stage, metrics, log, scene: reconstructed && ['training', 'done'].includes(stage) ? scene : null };
 }
 
@@ -284,10 +288,20 @@ const server = http.createServer(async (req, res) => {
       const config = await jsonFile(path.join(root, 'viewfinder.local.json')).catch(() => null);
       return json(res, 200, { path: typeof config?.path === 'string' ? config.path : null });
     }
-    if (req.method === 'POST' && ['/api/check', '/api/start', '/api/models/open'].includes(url)) {
+    if (req.method === 'POST' && ['/api/check', '/api/start', '/api/models/open', '/api/resume'].includes(url)) {
       if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json') return json(res, 403, { error: 'Недопустимый источник запроса' });
       if (url === '/api/models/open') return await sendModel(req, res);
-      const config = await inspect(await body(req));
+      const payload = await body(req);
+      let config;
+      if (url === '/api/resume') {
+        const { id } = payload;
+        if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw Error('Некорректный номер задачи');
+        const previous = await status(id);
+        if (previous.stage !== 'features' || !['failed', 'interrupted'].includes(previous.status)) throw Error('Возобновление доступно после остановки на извлечении признаков');
+        config = { ...await jsonFile(path.join(runs, id, 'manifest.json')), resume_from: id };
+      } else {
+        config = await inspect(payload);
+      }
       if (url === '/api/check') return json(res, 200, summary(config));
       if (active) return json(res, 409, { error: 'Уже выполняется одна задача' });
       active = 'starting';

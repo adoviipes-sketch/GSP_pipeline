@@ -21,6 +21,25 @@ function dispose(root) {
   });
 }
 
+function splatBounds(object) {
+  const source = object.extSplats;
+  if (!source || source.numSplats < 1000) return object.getBoundingBox();
+  const axes = [[], [], []];
+  const stride = Math.max(1, Math.floor(source.numSplats / 12000));
+  for (let i = 0; i < source.numSplats; i += stride) {
+    const { center } = source.getSplat(i);
+    const values = [center.x, center.y, center.z];
+    if (values.every(Number.isFinite)) values.forEach((value, axis) => axes[axis].push(value));
+  }
+  const tail = Math.floor(axes[0].length * .01);
+  if (!tail) return object.getBoundingBox();
+  axes.forEach(values => values.sort((a, b) => a - b));
+  return new THREE.Box3(
+    new THREE.Vector3(...axes.map(values => values[tail])),
+    new THREE.Vector3(...axes.map(values => values.at(-tail - 1))),
+  );
+}
+
 async function decodeModel(bytes, type) {
   if (type === 'model/gltf-binary') {
     const { scene } = await new GLTFLoader().parseAsync(bytes, '');
@@ -34,7 +53,7 @@ async function decodeModel(bytes, type) {
     const object = new SplatMesh({ fileBytes: new Uint8Array(bytes), fileName: spz ? 'model.spz' : 'model.ply', extSplats: true });
     try {
       await object.initialized;
-      return { object, bounds: object.getBoundingBox(), label: (spz ? 'SPZ' : 'PLY') + ' · Gaussian splats', splats: true };
+      return { object, bounds: splatBounds(object), label: (spz ? 'SPZ' : 'PLY') + ' · Gaussian splats', splats: true };
     } catch (error) {
       object.dispose();
       throw error;
