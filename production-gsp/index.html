@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Производство GSP</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">G</span><strong>Производство GSP</strong></div>
+    <details id="appearance">
+      <summary>Оформление</summary>
+      <div class="theme-panel">
+        <div id="palettes" class="palettes" aria-label="Цветовые схемы"></div>
+        <div id="colors" class="colors"></div>
+        <label>Шрифт<select id="font"><option value="sans">Системный</option><option value="mono">Моноширинный</option></select></label>
+        <label>Плотность<select id="density"><option value="compact">Компактная</option><option value="comfortable">Стандартная</option></select></label>
+        <button id="reset-theme" type="button">Сбросить оформление</button>
+      </div>
+    </details>
+  </header>
+  <div class="workspace">
+    <aside class="nav" aria-label="Источники и задачи">
+      <h2>Источники съёмки</h2>
+      <div id="sources" class="nav-list">
+        <button data-mode="ground" aria-pressed="true">Наземные фотографии</button>
+        <button data-mode="panorama" aria-pressed="false">Наземные панорамы + LAS</button>
+        <button data-mode="uav1" aria-pressed="false">БПЛА · один объектив</button>
+        <button data-mode="uav5" aria-pressed="false">БПЛА · пять объективов</button>
+        <button data-mode="colmap" aria-pressed="false">Готовая сцена COLMAP</button>
+      </div>
+      <h2>История запусков</h2>
+      <div id="history" class="nav-list"></div>
+    </aside>
+    <main>
+      <div class="section-heading">
+        <h1 id="mode-title">Наземные фотографии</h1>
+        <span id="run-status" class="status" role="status">Новая задача</span>
+      </div>
+      <section class="panel" id="model-panel" aria-labelledby="model-title" hidden>
+        <h2 id="model-title">Просмотр 3D-модели</h2>
+        <form id="model-form" class="model-form">
+          <label>Путь к модели или папке Viewfinder <input id="model-path" placeholder="D:\Съёмка\Модель.ply" required></label>
+          <button class="primary" type="submit">Открыть модель</button>
+        </form>
+        <div class="model-toolbar">
+          <output id="model-status" role="status">PLY, отдельный OSGB, SPZ или папка Viewfinder.</output>
+          <button id="model-example" type="button" hidden>Открыть пример Viewfinder</button>
+          <button id="model-fit" type="button" disabled>Вписать в кадр</button>
+          <button id="model-close" type="button" disabled>Закрыть модель</button>
+        </div>
+        <div id="model-canvas" aria-label="Интерактивная 3D-сцена"></div>
+        <p class="hint">Перетащите для вращения. Правая кнопка мыши перемещает сцену, колесо приближает.</p>
+      </section>
+      <section class="panel" aria-labelledby="input-title">
+        <h2 id="input-title">Входные данные</h2>
+        <form id="source-form">
+          <label>Путь к папке съёмки <input id="source-path" placeholder="D:\Съёмка\Объект" required aria-describedby="source-hint"></label>
+          <p id="source-hint" class="hint"></p>
+          <div id="las-field" hidden>
+            <label>Путь к облаку точек <input id="las-path" placeholder="D:\Съёмка\Объект.las"></label>
+            <details id="alignment-fields" class="alignment">
+              <summary>Привязка LAS к COLMAP</summary>
+              <label>Преобразование XYZ · матрица JSON 4 × 4
+                <textarea id="alignment" rows="3" placeholder="[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]"></textarea>
+              </label>
+              <p class="hint">Матрица переводит координаты LAS в координаты этой сцены COLMAP. При совпадении систем подходит единичная матрица. При пустом поле читаются метаданные облака.</p>
+            </details>
+          </div>
+          <div class="settings">
+            <label>Профиль PERF-GS <select id="preset">
+              <option value="ultrafast">Ultrafast</option><option value="balanced" selected>Balanced</option>
+              <option value="quality">Quality</option><option value="quality+">Quality+</option>
+            </select></label>
+            <label>Графический API <select id="backend">
+              <option value="vulkan">Vulkan</option><option value="d3d12">Direct3D 12</option>
+            </select></label>
+            <label>Итерации <input id="iterations" type="number" min="1" max="200000" step="1" placeholder="По профилю"></label>
+          </div>
+          <div class="actions">
+            <button id="check" type="button">Проверить вход</button>
+            <button class="primary" id="launch" type="submit">Запустить обработку</button>
+          </div>
+        </form>
+        <output id="message" role="status" hidden></output>
+        <div id="input-summary" hidden>
+          <table><thead><tr><th scope="col">Группа</th><th scope="col">Изображения</th></tr></thead><tbody id="groups"></tbody></table>
+        </div>
+      </section>
+      <section class="panel" id="preview-panel" aria-labelledby="preview-title" hidden>
+        <h2 id="preview-title">Контрольный рендер</h2>
+        <img id="preview" alt="Рендер модели из отложенной камеры">
+        <p class="hint" id="preview-error" hidden>Контрольный рендер недоступен.</p>
+      </section>
+      <section class="panel" aria-labelledby="work-title">
+        <h2 id="work-title">Ход обработки</h2>
+        <ol id="stages" aria-label="Стадии обработки"></ol>
+        <pre id="log" tabindex="0" aria-label="Журнал обработки">Журнал появится после запуска.</pre>
+      </section>
+    </main>
+    <aside class="inspector" aria-label="Инспектор сцены">
+      <section class="panel">
+        <h2>Результат</h2>
+        <dl class="metrics">
+          <div><dt>PSNR sRGB</dt><dd id="psnr">—</dd></div>
+          <div><dt>SSIM sRGB</dt><dd id="ssim">—</dd></div>
+          <div><dt>Гауссианы</dt><dd id="splats">—</dd></div>
+        </dl>
+        <p id="sample" class="hint">Оценка появится после обучения.</p>
+        <div class="actions">
+          <a id="download" class="button" hidden>Скачать модель PLY</a>
+          <button id="view-output" type="button" hidden>Открыть PLY в 3D</button>
+          <button id="reuse-scene" type="button" hidden>Использовать сцену COLMAP</button>
+        </div>
+      </section>
+      <section class="panel" id="las-summary" hidden>
+        <h2>Облако LAS</h2>
+        <dl id="las-metrics" class="metrics"></dl>
+        <p class="hint">Границы из заголовка в единицах исходной системы координат.</p>
+      </section>
+      <section class="panel">
+        <h2>Метод обработки</h2>
+        <p id="method"></p>
+        <details class="math">
+          <summary>Математика PERF-GS</summary>
+          <p>COLMAP восстанавливает камеры и разреженные точки. Начальный масштаб гауссианы равен среднеквадратичному расстоянию до трёх ближайших точек.</p>
+          <p>Движок проецирует гауссианы на изображение и оптимизирует параметры через Adam. Функция потерь сочетает L1, SSIM и L2 с весами движка.</p>
+          <p><code>PSNR = −10 log₁₀(MSE)</code> для каналов в диапазоне [0, 1]. PSNR и SSIM усредняются по кадрам оценочной выборки.</p>
+        </details>
+      </section>
+    </aside>
+  </div>
+</body>
+</html>

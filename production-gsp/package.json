@@ -1,0 +1,11 @@
+{
+	"private": true,
+	"scripts": {
+		"build": "esbuild model-viewer.js --bundle --format=esm --minify --outfile=dist/model-viewer.js"
+	},
+	"dependencies": {
+		"three": "0.187.0",
+		"@sparkjsdev/spark": "2.4.0",
+		"esbuild": "0.28.2"
+	}
+}
